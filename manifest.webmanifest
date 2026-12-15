@@ -1,0 +1,19 @@
+{
+  "name": "HydroSurvey Planner",
+  "short_name": "HydroSurvey",
+  "description": "Offline Multibeam Survey Planning and Transit Time Calculator",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#edf4f7",
+  "theme_color": "#10364b",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
