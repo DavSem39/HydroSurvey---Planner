@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#10364b">
+<link rel="manifest" href="manifest.webmanifest">
+<title>HydroSurvey Planner</title>
+
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#edf4f7;color:#183549}
+header{background:#10364b;color:white;padding:22px;text-align:center}
+header h1{margin:0;font-size:25px}
+header p{font-size:12px;color:#b6d5e0}
+main{max-width:900px;margin:auto;padding:15px}
+.tabs{display:flex;gap:8px;margin-bottom:15px}
+button{border:0;border-radius:8px;padding:12px;cursor:pointer;font-weight:bold}
+.tabs button{flex:1;background:#dce7ed;color:#17394d}
+.tabs button.active,.primary{background:#087f88;color:white}
+.card{background:white;padding:18px;border-radius:12px;margin-bottom:15px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+label{font-size:13px;font-weight:bold}
+input{display:block;width:100%;padding:11px;margin-top:5px;border:1px solid #abc4d0;border-radius:7px;font-size:16px}
+.hero{background:#087f88;color:white;text-align:center;padding:20px;border-radius:12px;margin-bottom:15px}
+.hero strong{display:block;font-size:30px;margin-top:7px}
+.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.metric{background:white;padding:13px;border-radius:9px}
+.metric small{display:block;color:#577082}
+.metric b{font-size:19px}
+svg{width:100%;background:#edf6fb;border-radius:8px}
+.hidden{display:none}
+.error{color:#b42318}
+.note{font-size:12px;color:#62788a}
+@media(min-width:700px){
+.grid{grid-template-columns:repeat(4,1fr)}
+.metrics{grid-template-columns:repeat(3,1fr)}
+}
+</style>
+</head>
+
+<body>
+
+<header>
+<h1>◉ HydroSurvey Planner</h1>
+<p>MULTIBEAM SURVEY · TRANSIT · OFFLINE</p>
+</header>
+
+<main>
+
+<div class="tabs">
+<button id="surveyTab" class="active" onclick="showTab('survey')">Survey Planning</button>
+<button id="transitTab" onclick="showTab('transit')">Transit Time</button>
+</div>
+
+<section id="survey">
+
+<div class="card">
+<h3>Survey Parameters</h3>
+
+<div class="grid">
+<label>Line Length (m)
+<input id="length" type="number" value="2100" oninput="calculate()">
+</label>
+
+<label>Area Width (m)
+<input id="width" type="number" value="900" oninput="calculate()">
+</label>
+
+<label>Average Depth (m)
+<input id="depth" type="number" value="7" oninput="calculate()">
+</label>
+
+<label>Opening Angle (°)
+<input id="angle" type="number" value="110" oninput="calculate()">
+</label>
+
+<label>Overlap (%)
+<input id="overlap" type="number" value="25" oninput="calculate()">
+</label>
+
+<label>Survey Speed (knots)
+<input id="speed" type="number" value="4.5" oninput="calculate()">
+</label>
+
+<label>Turnaround (min)
+<input id="turn" type="number" value="1" oninput="calculate()">
+</label>
+</div>
+
+<p id="error" class="error"></p>
+</div>
+
+<div id="surveyResults">
+
+<div class="hero">
+<small>ESTIMATED TOTAL SURVEY TIME</small>
+<strong id="total"></strong>
+</div>
+
+<div class="metrics">
+<div class="metric"><small>Theoretical Swath</small><b id="swath"></b></div>
+<div class="metric"><small>Maximum Spacing</small><b id="spacing"></b></div>
+<div class="metric"><small>Adjusted Spacing</small><b id="adjusted"></b></div>
+<div class="metric"><small>Survey Lines</small><b id="lines"></b></div>
+<div class="metric"><small>Survey Distance</small><b id="distance"></b></div>
+<div class="metric"><small>Acquisition Time</small><b id="acq"></b></div>
+<div class="metric"><small>Turnaround Time</small><b id="turntime"></b></div>
+</div>
+
+<div class="card" style="margin-top:15px">
+<h3>Survey Line Layout</h3>
+<svg id="diagram" viewBox="0 0 400 250"></svg>
+<p class="note">Schematic representation, not to scale.</p>
+</div>
+
+</div>
+</section>
+
+<section id="transit" class="hidden">
+
+<div class="card">
+<h3>Transit Time Calculator</h3>
+
+<div class="grid">
+<label>Distance (km)
+<input id="transitDistance" type="number" value="111" oninput="calculateTransit()">
+</label>
+
+<label>Vessel Speed (knots)
+<input id="transitSpeed" type="number" value="5" oninput="calculateTransit()">
+</label>
+</div>
+<p id="transitError" class="error"></p>
+</div>
+
+<div id="transitResults">
+<div class="hero">
+<small>ESTIMATED TRANSIT TIME</small>
+<strong id="transitTime"></strong>
+</div>
+
+<div class="metrics">
+<div class="metric"><small>Distance</small><b id="nm"></b></div>
+<div class="metric"><small>Speed</small><b id="kmh"></b></div>
+<div class="metric"><small>Survey + Transit</small><b id="combined"></b></div>
+</div>
+</div>
+
+</section>
+
+<div class="card">
+<p class="note">
+Planning estimates assume rectangular survey areas, flat seabed,
+constant speed and symmetric swath coverage.
+Operational delays and additional survey lines are not included.
+</p>
+</div>
+
+</main>
+
+<script>
+let surveyHours = null;
+let transitHours = null;
+
+const value = id => Number(document.getElementById(id).value);
+const text = (id, v) => document.getElementById(id).textContent = v;
+const fmt = n => n.toFixed(2);
+
+function time(hours) {
+ const minutes = Math.round(hours * 60);
+ return Math.floor(minutes / 60) + " h " +
+ String(minutes % 60).padStart(2, "0") + " min";
+}
+
+function showTab(tab) {
+ document.getElementById("survey").classList.toggle("hidden", tab !== "survey");
+ document.getElementById("transit").classList.toggle("hidden", tab !== "transit");
+ document.getElementById("surveyTab").classList.toggle("active", tab === "survey");
+ document.getElementById("transitTab").classList.toggle("active", tab === "transit");
+}
+
+function calculate() {
+ const L=value("length"), W=value("width"), D=value("depth");
+ const A=value("angle"), O=value("overlap"), V=value("speed"), T=value("turn");
+
+ if ([L,W,D,A,O,V,T].some(x => !Number.isFinite(x)) ||
+     L<=0 || W<=0 || D<=0 || A<=0 || A>=180 ||
+     O<0 || O>=100 || V<=0 || T<0 ||
+     ["length","width","depth","angle","overlap","speed","turn"]
+       .some(id => document.getElementById(id).value.trim()==="")) {
+   text("error","Please enter valid survey parameters.");
+   document.getElementById("surveyResults").classList.add("hidden");
+   surveyHours=null;
+   updateCombined();
+   return;
+ }
+
+ const swath=2*D*Math.tan(A*Math.PI/360);
+ const spacing=swath*(1-O/100);
+ const lines=Math.max(1,1+Math.ceil(Number((Math.max(0,W-swath)/spacing).toFixed(10))));
+
+ if (!Number.isFinite(lines) || lines>10000000) {
+   text("error","Invalid geometry or too many survey lines.");
+   document.getElementById("surveyResults").classList.add("hidden");
+   surveyHours=null;
+   updateCombined();
+   return;
+ }
+
+ const adjusted=lines>1?Math.max(0,W-swath)/(lines-1):0;
+ const distance=lines*L;
+ const acquisition=distance/(V*1852);
+ const turnaround=(lines-1)*T/60;
+ surveyHours=acquisition+turnaround;
+
+ text("error","");
+ document.getElementById("surveyResults").classList.remove("hidden");
+ text("total",time(surveyHours));
+ text("swath",fmt(swath)+" m");
+ text("spacing",fmt(spacing)+" m");
+ text("adjusted",fmt(adjusted)+" m");
+ text("lines",lines);
+ text("distance",fmt(distance/1000)+" km");
+ text("acq",time(acquisition));
+ text("turntime",time(turnaround));
+
+ drawLines(lines);
+ updateCombined();
+}
+
+function drawLines(n) {
+ const svg=document.getElementById("diagram");
+ svg.innerHTML="";
+ const ns="http://www.w3.org/2000/svg";
+
+ function add(tag,attributes) {
+  const el=document.createElementNS(ns,tag);
+  Object.entries(attributes).forEach(([k,v])=>el.setAttribute(k,v));
+  svg.appendChild(el);
+ }
+
+ add("rect",{x:40,y:20,width:320,height:200,fill:"#d9f0f5",stroke:"#6b9cad"});
+
+ const shown=Math.min(n,30);
+ for(let i=0;i<shown;i++){
+  const y=shown===1?120:30+i*180/(shown-1);
+  add("line",{x1:50,y1:y,x2:350,y2:y,stroke:"#087f88","stroke-width":2});
+ }
+}
+
+function calculateTransit() {
+ const D=value("transitDistance"), V=value("transitSpeed");
+
+ if (!Number.isFinite(D)||!Number.isFinite(V)||D<0||V<=0 ||
+     document.getElementById("transitDistance").value.trim()==="" ||
+     document.getElementById("transitSpeed").value.trim()==="") {
+  text("transitError","Enter a valid distance and speed.");
+  document.getElementById("transitResults").classList.add("hidden");
+  transitHours=null;
+  updateCombined();
+  return;
+ }
+
+ transitHours=D/(V*1.852);
+ text("transitError","");
+ document.getElementById("transitResults").classList.remove("hidden");
+ text("transitTime",time(transitHours));
+ text("nm",fmt(D/1.852)+" NM");
+ text("kmh",fmt(V*1.852)+" km/h");
+ updateCombined();
+}
+
+function updateCombined() {
+ text("combined",
+  surveyHours!==null && transitHours!==null
+  ? time(surveyHours+transitHours)
+  : "Invalid input"
+ );
+}
+
+if ("serviceWorker" in navigator) {
+ window.addEventListener("load",()=>{
+  navigator.serviceWorker.register("./service-worker.js").catch(()=>{});
+ });
+}
+
+calculate();
+calculateTransit();
+</script>
+
+</body>
+</html>
